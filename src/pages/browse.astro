@@ -11,9 +11,6 @@ const claimCollator = new Intl.Collator('en', {
 
 const claimSortKey = (claim: string) => {
   let key = claim.trim();
-
-  // Sort by the meaningful subject rather than sentence framing.
-  // Apply repeatedly so claims such as “All the …” lose both openers.
   const leadingWords = /^(?:a|an|all|every|most|the|there)(?:\s+|\b)\s*/i;
   let previous = '';
 
@@ -42,7 +39,6 @@ const statuses = [
   ...new Set(entries.map((entry) => entry.data.status)),
 ].sort();
 ---
-
 <BaseLayout
   title="Browse"
   description="Search and browse claims that were once accepted as fact but were later revised by stronger evidence."
@@ -51,8 +47,8 @@ const statuses = [
     <p class="eyebrow">The catalogue</p>
     <h1>Browse entries</h1>
     <p>
-      Search the complete collection, narrow it by category or status, and
-      switch between detailed cards and a compact index.
+      Search the complete collection, narrow it by category or status, choose
+      how it is ordered, and switch between detailed cards and a compact index.
     </p>
   </header>
 
@@ -67,6 +63,16 @@ const statuses = [
             placeholder="Search claims and current understanding…"
             autocomplete="off"
           />
+        </label>
+
+        <label class="sort-field">
+          <span class="sr-only">Sort catalogue</span>
+          <select class="sort-select" aria-label="Sort catalogue">
+            <option value="subject">Subject A–Z</option>
+            <option value="newest-change">Newest change</option>
+            <option value="oldest-change">Oldest change</option>
+            <option value="recently-added">Recently added</option>
+          </select>
         </label>
 
         <fieldset class="view-switcher">
@@ -175,6 +181,10 @@ const statuses = [
         data-category={entry.data.category}
         data-status={entry.data.status}
         data-search={`${entry.data.claim} ${entry.data.currentUnderstanding} ${entry.data.summary} ${entry.data.category} ${entry.data.status}`.toLowerCase()}
+        data-claim={entry.data.claim}
+        data-subject={claimSortKey(entry.data.claim)}
+        data-timeline-year={entry.data.timelineYear}
+        data-published-at={entry.data.publishedAt.getTime()}
       >
         <FactCard entry={entry} />
       </div>
@@ -189,6 +199,10 @@ const statuses = [
         data-category={entry.data.category}
         data-status={entry.data.status}
         data-search={`${entry.data.claim} ${entry.data.currentUnderstanding} ${entry.data.summary} ${entry.data.category} ${entry.data.status}`.toLowerCase()}
+        data-claim={entry.data.claim}
+        data-subject={claimSortKey(entry.data.claim)}
+        data-timeline-year={entry.data.timelineYear}
+        data-published-at={entry.data.publishedAt.getTime()}
       >
         <CompactClaim entry={entry} />
       </div>
@@ -199,7 +213,8 @@ const statuses = [
 
   <noscript>
     <p class="container noscript-note">
-      Search, filtering, and the compact-view switch require JavaScript. All entries are shown as cards.
+      Search, filtering, sorting, and the compact-view switch require JavaScript.
+      All entries are shown as cards.
     </p>
   </noscript>
 
@@ -214,6 +229,7 @@ const statuses = [
       document.querySelectorAll<HTMLElement>('.catalogue')
     );
     const searchInput = document.querySelector<HTMLInputElement>('.catalogue-search');
+    const sortSelect = document.querySelector<HTMLSelectElement>('.sort-select');
     const filterToggle = document.querySelector<HTMLButtonElement>('.filter-toggle');
     const filterPanel = document.querySelector<HTMLElement>('.filter-panel');
     const filterClose = document.querySelector<HTMLButtonElement>('.filter-close');
@@ -229,12 +245,51 @@ const statuses = [
 
     const selectedCategories = new Set<string>();
     const selectedStatuses = new Set<string>();
+
+    type SortMode = 'subject' | 'newest-change' | 'oldest-change' | 'recently-added';
+
     let currentView: 'cards' | 'compact' = 'cards';
+    let currentSort: SortMode = 'subject';
     let visibleCount = 0;
 
     const allWrappers = () => Array.from(
       document.querySelectorAll<HTMLElement>('.entry-wrapper')
     );
+
+    const compareWrappers = (a: HTMLElement, b: HTMLElement) => {
+      const claimA = a.dataset.claim ?? '';
+      const claimB = b.dataset.claim ?? '';
+      const subjectA = a.dataset.subject ?? claimA;
+      const subjectB = b.dataset.subject ?? claimB;
+      const yearA = Number(a.dataset.timelineYear ?? 0);
+      const yearB = Number(b.dataset.timelineYear ?? 0);
+      const publishedA = Number(a.dataset.publishedAt ?? 0);
+      const publishedB = Number(b.dataset.publishedAt ?? 0);
+
+      if (currentSort === 'newest-change') {
+        return yearB - yearA || subjectA.localeCompare(subjectB, undefined, { sensitivity: 'base', numeric: true });
+      }
+
+      if (currentSort === 'oldest-change') {
+        return yearA - yearB || subjectA.localeCompare(subjectB, undefined, { sensitivity: 'base', numeric: true });
+      }
+
+      if (currentSort === 'recently-added') {
+        return publishedB - publishedA || subjectA.localeCompare(subjectB, undefined, { sensitivity: 'base', numeric: true });
+      }
+
+      return (
+        subjectA.localeCompare(subjectB, undefined, { sensitivity: 'base', numeric: true })
+        || claimA.localeCompare(claimB, undefined, { sensitivity: 'base', numeric: true })
+      );
+    };
+
+    const sortCatalogues = () => {
+      catalogues.forEach((catalogue) => {
+        const wrappers = Array.from(catalogue.querySelectorAll<HTMLElement>('.entry-wrapper'));
+        wrappers.sort(compareWrappers).forEach((wrapper) => catalogue.append(wrapper));
+      });
+    };
 
     const updateURL = () => {
       const url = new URL(window.location.href);
@@ -247,10 +302,15 @@ const statuses = [
 
       setList('categories', selectedCategories);
       setList('statuses', selectedStatuses);
+
       if (search) url.searchParams.set('q', search);
       else url.searchParams.delete('q');
+
       if (currentView === 'compact') url.searchParams.set('view', 'compact');
       else url.searchParams.delete('view');
+
+      if (currentSort !== 'subject') url.searchParams.set('sort', currentSort);
+      else url.searchParams.delete('sort');
 
       window.history.replaceState({}, '', url);
     };
@@ -273,16 +333,29 @@ const statuses = [
 
     const setView = (view: 'cards' | 'compact') => {
       currentView = view;
+
       catalogues.forEach((catalogue) => {
         catalogue.hidden = !catalogue.classList.contains(`catalogue-${view}`);
       });
+
       viewButtons.forEach((button) => {
         const active = button.dataset.view === view;
         button.classList.toggle('is-active', active);
         button.setAttribute('aria-pressed', String(active));
       });
-      try { localStorage.setItem('catalogue-view', view); } catch {}
+
+      try {
+        localStorage.setItem('catalogue-view', view);
+      } catch {}
+
       updateDisplay();
+    };
+
+    const setSort = (sort: SortMode) => {
+      currentSort = sort;
+      if (sortSelect) sortSelect.value = sort;
+      sortCatalogues();
+      updateURL();
     };
 
     const removeFilter = (type: string, value: string) => {
@@ -298,24 +371,30 @@ const statuses = [
       ];
 
       const count = selections.length;
+
       if (filterCount) {
         filterCount.textContent = String(count);
         filterCount.hidden = count === 0;
       }
+
       if (activeFilterRow) activeFilterRow.hidden = count === 0;
       if (!activeFilterChips) return;
 
       activeFilterChips.replaceChildren();
+
       selections.forEach(({ type, value }) => {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'active-filter-chip';
         button.setAttribute('aria-label', `Remove ${value} filter`);
+
         const label = document.createElement('span');
         label.textContent = value;
+
         const removeIcon = document.createElement('span');
         removeIcon.setAttribute('aria-hidden', 'true');
         removeIcon.textContent = '×';
+
         button.append(label, removeIcon);
         button.addEventListener('click', () => removeFilter(type, value));
         activeFilterChips.append(button);
@@ -329,6 +408,7 @@ const statuses = [
 
       allWrappers().forEach((wrapper) => {
         const id = wrapper.dataset.entryId ?? '';
+
         if (visibility.has(id)) {
           wrapper.hidden = !visibility.get(id);
           return;
@@ -336,13 +416,16 @@ const statuses = [
 
         const categoryMatch =
           selectedCategories.size === 0 || selectedCategories.has(wrapper.dataset.category ?? '');
+
         const statusMatch =
           selectedStatuses.size === 0 || selectedStatuses.has(wrapper.dataset.status ?? '');
+
         const searchMatch = !query || (wrapper.dataset.search ?? '').includes(query);
         const visible = categoryMatch && statusMatch && searchMatch;
 
         visibility.set(id, visible);
         wrapper.hidden = !visible;
+
         if (visible) visibleCount += 1;
       });
 
@@ -352,23 +435,31 @@ const statuses = [
         const active = type === 'category'
           ? selectedCategories.has(value)
           : selectedStatuses.has(value);
+
         button.classList.toggle('is-active', active);
         button.setAttribute('aria-pressed', String(active));
       });
 
-      const hasFilters = selectedCategories.size > 0 || selectedStatuses.size > 0 || query.length > 0;
+      const hasFilters =
+        selectedCategories.size > 0 ||
+        selectedStatuses.size > 0 ||
+        query.length > 0;
+
       if (emptyState) emptyState.hidden = visibleCount !== 0;
+
       if (resultsSummary) {
         resultsSummary.textContent = hasFilters
           ? `Showing ${visibleCount} of ${visibility.size} ${visibleCount === 1 ? 'entry' : 'entries'}`
           : `Showing all ${visibility.size} entries`;
       }
+
       if (applyButton) {
         applyButton.textContent = visibleCount === 1
           ? 'Show 1 result'
           : `Show ${visibleCount} results`;
       }
 
+      sortCatalogues();
       renderActiveFilters();
       updateURL();
     };
@@ -383,7 +474,9 @@ const statuses = [
       button.addEventListener('click', () => {
         const type = button.dataset.filterType;
         const value = button.dataset.filterValue;
+
         if (!value) return;
+
         const target = type === 'category' ? selectedCategories : selectedStatuses;
         target.has(value) ? target.delete(value) : target.add(value);
         updateDisplay();
@@ -397,10 +490,24 @@ const statuses = [
       });
     });
 
+    sortSelect?.addEventListener('change', () => {
+      const value = sortSelect.value;
+      if (
+        value === 'subject' ||
+        value === 'newest-change' ||
+        value === 'oldest-change' ||
+        value === 'recently-added'
+      ) {
+        setSort(value);
+      }
+    });
+
     searchInput?.addEventListener('input', updateDisplay);
+
     filterToggle?.addEventListener('click', () => {
       filterPanel?.hidden ? openFilters() : closeFilters();
     });
+
     filterClose?.addEventListener('click', () => closeFilters());
     applyButton?.addEventListener('click', () => closeFilters());
     clearButtons.forEach((button) => button.addEventListener('click', clearFilters));
@@ -410,25 +517,69 @@ const statuses = [
     });
 
     const url = new URL(window.location.href);
+
     const readList = (key: string, target: Set<string>) => {
-      url.searchParams.get(key)?.split(',').map((value) => value.trim()).filter(Boolean).forEach((value) => target.add(value));
+      url.searchParams
+        .get(key)
+        ?.split(',')
+        .map((value) => value.trim())
+        .filter(Boolean)
+        .forEach((value) => target.add(value));
     };
+
     readList('categories', selectedCategories);
     readList('statuses', selectedStatuses);
+
     if (searchInput) searchInput.value = url.searchParams.get('q') ?? '';
 
+    const requestedSort = url.searchParams.get('sort');
+    if (
+      requestedSort === 'newest-change' ||
+      requestedSort === 'oldest-change' ||
+      requestedSort === 'recently-added'
+    ) {
+      currentSort = requestedSort;
+    }
+
+    if (sortSelect) sortSelect.value = currentSort;
+
     let savedView: string | null = null;
-    try { savedView = localStorage.getItem('catalogue-view'); } catch {}
+    try {
+      savedView = localStorage.getItem('catalogue-view');
+    } catch {}
+
     const requestedView = url.searchParams.get('view') ?? savedView;
+
+    sortCatalogues();
     setView(requestedView === 'compact' ? 'compact' : 'cards');
   </script>
 </BaseLayout>
 
 <style>
-  .page-head { padding: 5rem 0 2rem; }
-  .page-head h1 { margin: 0.2rem 0 1rem; }
-  .page-head > p:not(.eyebrow) { font-size: 1.2rem; color: var(--muted); }
-  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  .page-head {
+    padding: 5rem 0 2rem;
+  }
+
+  .page-head h1 {
+    margin: 0.2rem 0 1rem;
+  }
+
+  .page-head > p:not(.eyebrow) {
+    font-size: 1.2rem;
+    color: var(--muted);
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
 
   .filter-region {
     position: sticky;
@@ -439,15 +590,26 @@ const statuses = [
     background: color-mix(in srgb, var(--paper) 95%, transparent);
     backdrop-filter: blur(10px);
   }
-  .filter-inner { position: relative; padding: 0.8rem 0 0.65rem; }
+
+  .filter-inner {
+    position: relative;
+    padding: 0.8rem 0 0.65rem;
+  }
+
   .primary-controls {
     display: grid;
-    grid-template-columns: minmax(16rem, 1fr) auto auto;
+    grid-template-columns: minmax(14rem, 1fr) auto auto auto;
     gap: 0.65rem;
     align-items: center;
   }
-  .search-field { display: block; }
-  .catalogue-search {
+
+  .search-field,
+  .sort-field {
+    display: block;
+  }
+
+  .catalogue-search,
+  .sort-select {
     width: 100%;
     min-height: 2.75rem;
     border: 1px solid var(--line);
@@ -457,11 +619,47 @@ const statuses = [
     background: var(--card);
     font: inherit;
   }
-  .catalogue-search:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); border-color: var(--accent-dark); }
-  .view-switcher { margin: 0; padding: 0; border: 0; }
-  .view-buttons { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; background: var(--card); }
-  .view-button { border: 0; padding: 0.55rem 0.85rem; color: var(--ink); background: transparent; font: inherit; font-weight: 800; cursor: pointer; }
-  .view-button.is-active { color: white; background: var(--ink); }
+
+  .sort-select {
+    width: auto;
+    min-width: 10.5rem;
+    cursor: pointer;
+  }
+
+  .catalogue-search:focus,
+  .sort-select:focus {
+    outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    border-color: var(--accent-dark);
+  }
+
+  .view-switcher {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .view-buttons {
+    display: inline-flex;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--card);
+  }
+
+  .view-button {
+    border: 0;
+    padding: 0.55rem 0.85rem;
+    color: var(--ink);
+    background: transparent;
+    font: inherit;
+    font-weight: 800;
+    cursor: pointer;
+  }
+
+  .view-button.is-active {
+    color: white;
+    background: var(--ink);
+  }
 
   .filter-toggle {
     min-height: 2.75rem;
@@ -478,7 +676,12 @@ const statuses = [
     font-weight: 800;
     cursor: pointer;
   }
-  .filter-toggle:hover, .filter-toggle:focus-visible { border-color: var(--accent-dark); }
+
+  .filter-toggle:hover,
+  .filter-toggle:focus-visible {
+    border-color: var(--accent-dark);
+  }
+
   .filter-count {
     min-width: 1.35rem;
     padding: 0.05rem 0.35rem;
@@ -496,8 +699,20 @@ const statuses = [
     gap: 0.6rem;
     margin-top: 0.55rem;
   }
-  .active-filter-row[hidden] { display: none; }
-  .active-filter-chips { display: flex; gap: 0.4rem; overflow-x: auto; scrollbar-width: thin; flex: 1; padding-bottom: 0.1rem; }
+
+  .active-filter-row[hidden] {
+    display: none;
+  }
+
+  .active-filter-chips {
+    display: flex;
+    gap: 0.4rem;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    flex: 1;
+    padding-bottom: 0.1rem;
+  }
+
   :global(.active-filter-chip) {
     flex: 0 0 auto;
     display: inline-flex;
@@ -513,11 +728,39 @@ const statuses = [
     font-weight: 750;
     cursor: pointer;
   }
-  :global(.active-filter-chip:hover), :global(.active-filter-chip:focus-visible) { border-color: var(--accent-dark); }
-  .clear-filters { border: 0; color: var(--accent-dark); background: transparent; font: inherit; font-size: 0.86rem; font-weight: 800; cursor: pointer; white-space: nowrap; }
-  .clear-filters:hover, .clear-filters:focus-visible { text-decoration: underline; }
-  .catalogue-summary-row { display: flex; justify-content: space-between; align-items: center; }
-  .results-summary { margin: 0.5rem 0 0; color: var(--muted); font-size: 0.86rem; }
+
+  :global(.active-filter-chip:hover),
+  :global(.active-filter-chip:focus-visible) {
+    border-color: var(--accent-dark);
+  }
+
+  .clear-filters {
+    border: 0;
+    color: var(--accent-dark);
+    background: transparent;
+    font: inherit;
+    font-size: 0.86rem;
+    font-weight: 800;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .clear-filters:hover,
+  .clear-filters:focus-visible {
+    text-decoration: underline;
+  }
+
+  .catalogue-summary-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .results-summary {
+    margin: 0.5rem 0 0;
+    color: var(--muted);
+    font-size: 0.86rem;
+  }
 
   .filter-panel {
     position: absolute;
@@ -533,16 +776,74 @@ const statuses = [
     box-shadow: 0 1.2rem 3rem color-mix(in srgb, var(--ink) 18%, transparent);
     overflow: hidden;
   }
-  .filter-panel[hidden] { display: none; }
-  .filter-panel-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: 1rem 1rem 0.8rem; border-bottom: 1px solid var(--line); }
-  .filter-label, .group-label { margin: 0; font-weight: 850; }
-  .filter-help { margin: 0.12rem 0 0; color: var(--muted); font-size: 0.88rem; }
-  .filter-close { width: 2.1rem; height: 2.1rem; border: 0; border-radius: 999px; color: var(--ink); background: var(--paper); font: inherit; font-size: 1.35rem; line-height: 1; cursor: pointer; }
-  .filter-close:hover, .filter-close:focus-visible { background: color-mix(in srgb, var(--accent) 15%, var(--paper)); }
-  .filter-panel-scroll { overflow: auto; padding: 1rem; }
-  .filter-groups { display: grid; gap: 1.2rem; }
-  .group-label { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
-  .filters { display: flex; gap: 0.45rem; flex-wrap: wrap; margin-top: 0.45rem; }
+
+  .filter-panel[hidden] {
+    display: none;
+  }
+
+  .filter-panel-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1rem 1rem 0.8rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .filter-label,
+  .group-label {
+    margin: 0;
+    font-weight: 850;
+  }
+
+  .filter-help {
+    margin: 0.12rem 0 0;
+    color: var(--muted);
+    font-size: 0.88rem;
+  }
+
+  .filter-close {
+    width: 2.1rem;
+    height: 2.1rem;
+    border: 0;
+    border-radius: 999px;
+    color: var(--ink);
+    background: var(--paper);
+    font: inherit;
+    font-size: 1.35rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .filter-close:hover,
+  .filter-close:focus-visible {
+    background: color-mix(in srgb, var(--accent) 15%, var(--paper));
+  }
+
+  .filter-panel-scroll {
+    overflow: auto;
+    padding: 1rem;
+  }
+
+  .filter-groups {
+    display: grid;
+    gap: 1.2rem;
+  }
+
+  .group-label {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+  }
+
+  .filters {
+    display: flex;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    margin-top: 0.45rem;
+  }
+
   .filter-button {
     display: inline-flex;
     align-items: center;
@@ -557,30 +858,141 @@ const statuses = [
     font-weight: 750;
     cursor: pointer;
   }
-  .filter-button:hover, .filter-button:focus-visible { border-color: var(--accent-dark); }
-  .filter-button.is-active { border-color: var(--ink); color: white; background: var(--ink); }
-  .count { min-width: 1.35rem; padding: 0.02rem 0.3rem; border-radius: 999px; color: var(--muted); background: var(--card); font-size: 0.72rem; text-align: center; }
-  .filter-button.is-active .count { color: var(--ink); background: white; }
-  .filter-panel-actions { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.8rem 1rem; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--paper) 72%, var(--card)); }
-  .apply-filters { border: 0; border-radius: 999px; padding: 0.65rem 1rem; color: white; background: var(--ink); font: inherit; font-weight: 850; cursor: pointer; }
-  .apply-filters:hover, .apply-filters:focus-visible { background: var(--accent-dark); }
 
-  .catalogue { padding: 1.5rem 0 5rem; }
-  .catalogue-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr)); gap: 1.5rem; align-items: start; }
-  .catalogue-compact { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem; }
-  .catalogue[hidden] { display: none; }
-  .entry-wrapper[hidden] { display: none; }
-  .empty-state { margin: 3rem auto 5rem; padding: 2rem; border: 1px dashed var(--line); color: var(--muted); text-align: center; }
-  .noscript-note { margin-bottom: 3rem; color: var(--muted); }
+  .filter-button:hover,
+  .filter-button:focus-visible {
+    border-color: var(--accent-dark);
+  }
+
+  .filter-button.is-active {
+    border-color: var(--ink);
+    color: white;
+    background: var(--ink);
+  }
+
+  .count {
+    min-width: 1.35rem;
+    padding: 0.02rem 0.3rem;
+    border-radius: 999px;
+    color: var(--muted);
+    background: var(--card);
+    font-size: 0.72rem;
+    text-align: center;
+  }
+
+  .filter-button.is-active .count {
+    color: var(--ink);
+    background: white;
+  }
+
+  .filter-panel-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.8rem 1rem;
+    border-top: 1px solid var(--line);
+    background: color-mix(in srgb, var(--paper) 72%, var(--card));
+  }
+
+  .apply-filters {
+    border: 0;
+    border-radius: 999px;
+    padding: 0.65rem 1rem;
+    color: white;
+    background: var(--ink);
+    font: inherit;
+    font-weight: 850;
+    cursor: pointer;
+  }
+
+  .apply-filters:hover,
+  .apply-filters:focus-visible {
+    background: var(--accent-dark);
+  }
+
+  .catalogue {
+    padding: 1.5rem 0 5rem;
+  }
+
+  .catalogue-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr));
+    gap: 1.5rem;
+    align-items: start;
+  }
+
+  .catalogue-compact {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
+  }
+
+  .catalogue[hidden],
+  .entry-wrapper[hidden] {
+    display: none;
+  }
+
+  .empty-state {
+    margin: 3rem auto 5rem;
+    padding: 2rem;
+    border: 1px dashed var(--line);
+    color: var(--muted);
+    text-align: center;
+  }
+
+  .noscript-note {
+    margin-bottom: 3rem;
+    color: var(--muted);
+  }
+
+  @media (max-width: 900px) {
+    .primary-controls {
+      grid-template-columns: minmax(0, 1fr) auto auto;
+    }
+
+    .search-field {
+      grid-column: 1 / -1;
+    }
+  }
 
   @media (max-width: 760px) {
-    .page-head { padding-top: 3rem; }
-    .filter-region { position: sticky; }
-    .primary-controls { grid-template-columns: 1fr auto; }
-    .search-field { grid-column: 1 / -1; }
-    .view-button { padding-inline: 0.75rem; }
-    .filter-toggle { padding-inline: 0.8rem; }
-    .catalogue-compact { grid-template-columns: 1fr; }
+    .page-head {
+      padding-top: 3rem;
+    }
+
+    .filter-region {
+      position: sticky;
+    }
+
+    .primary-controls {
+      grid-template-columns: 1fr auto;
+    }
+
+    .search-field {
+      grid-column: 1 / -1;
+    }
+
+    .sort-field {
+      min-width: 0;
+    }
+
+    .sort-select {
+      width: 100%;
+      min-width: 0;
+    }
+
+    .view-button {
+      padding-inline: 0.75rem;
+    }
+
+    .filter-toggle {
+      padding-inline: 0.8rem;
+    }
+
+    .catalogue-compact {
+      grid-template-columns: 1fr;
+    }
 
     .filter-panel {
       position: fixed;
@@ -593,6 +1005,7 @@ const statuses = [
       border-bottom: 0;
       z-index: 50;
     }
+
     :global(body.filters-open)::before {
       content: '';
       position: fixed;
@@ -600,9 +1013,34 @@ const statuses = [
       z-index: 19;
       background: color-mix(in srgb, var(--ink) 42%, transparent);
     }
-    :global(body.filters-open) { overflow: hidden; }
-    .filter-panel-header, .filter-panel-scroll, .filter-panel-actions { padding-left: max(1rem, env(safe-area-inset-left)); padding-right: max(1rem, env(safe-area-inset-right)); }
-    .filter-panel-actions { padding-bottom: max(0.8rem, env(safe-area-inset-bottom)); }
-    .apply-filters { flex: 1; }
+
+    :global(body.filters-open) {
+      overflow: hidden;
+    }
+
+    .filter-panel-header,
+    .filter-panel-scroll,
+    .filter-panel-actions {
+      padding-left: max(1rem, env(safe-area-inset-left));
+      padding-right: max(1rem, env(safe-area-inset-right));
+    }
+
+    .filter-panel-actions {
+      padding-bottom: max(0.8rem, env(safe-area-inset-bottom));
+    }
+
+    .apply-filters {
+      flex: 1;
+    }
+  }
+
+  @media (max-width: 520px) {
+    .primary-controls {
+      grid-template-columns: 1fr auto;
+    }
+
+    .sort-field {
+      grid-column: 1 / -1;
+    }
   }
 </style>

@@ -22,6 +22,10 @@ const resolvePagePath = absolute => {
 };
 const normalize = pathname => decodeURIComponent(pathname).replace(/\/+$/, '') || '/';
 const pngHeader = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+// Cloudflare preview images must resolve from the preview deployment, not production.
+const imageOrigin = process.env.CF_PAGES_BRANCH && process.env.CF_PAGES_BRANCH !== 'main' && process.env.CF_PAGES_URL
+  ? new URL(process.env.CF_PAGES_URL).origin
+  : 'https://notafactanymore.com';
 let maxImageBytes = 0;
 const logoImages = new Set();
 
@@ -46,7 +50,7 @@ for (const file of htmlFiles) {
   const correctPath = expectsLogo
     ? /^\/_astro\/nf-share-logo\.[\w-]+\.png$/.test(image.pathname)
     : image.pathname.startsWith(`/social/${locale}/`);
-  if (image.origin !== 'https://notafactanymore.com' || !correctPath) {
+  if (image.origin !== imageOrigin || !correctPath) {
     errors.push(`${pagePath}: missing generated ${locale} preview`);
     continue;
   }

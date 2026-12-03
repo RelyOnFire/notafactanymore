@@ -66,7 +66,13 @@ const pageURL = canonicalURL
   : new URL(Astro.url.pathname, siteURL);
 
 const socialCard = await getSocialCard(Astro.url.pathname, locale);
-const socialImageURL = new URL(image ?? socialCard.imagePath, siteURL);
+// Cloudflare preview builds must advertise images hosted by that deployment,
+// rather than images which do not exist on the production domain yet.
+// Keep canonical/og:url and production image URLs on the public domain.
+const previewImageOrigin = process.env.CF_PAGES_BRANCH && process.env.CF_PAGES_BRANCH !== 'main' && process.env.CF_PAGES_URL
+  ? new URL(process.env.CF_PAGES_URL)
+  : siteURL;
+const socialImageURL = new URL(image ?? socialCard.imagePath, previewImageOrigin);
 const socialImageAlt = imageAlt ?? (socialCard.usesLogo
   ? (locale === 'de' ? 'NF-Logo von Not a Fact Anymore' : 'Not a Fact Anymore NF logo')
   : `${socialCard.label}: ${socialCard.title}`);

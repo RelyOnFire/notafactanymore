@@ -22,7 +22,8 @@ interface Props {
 
 const { entry, locale = 'en' } = Astro.props;
 const mapping = assignments[entry.id];
-const readings = comparisons.filter(reading => reading.cases.some(item => item.entry === entry.id));
+const readings = comparisons.filter(reading => reading.challenge.entry === entry.id
+  || reading.cases.some(item => item.entry === entry.id));
 const mapPath = locale === 'de' ? '/de/graph/' : '/graph/';
 const entries = await getCollection('entries');
 
@@ -129,7 +130,7 @@ const entryHrefFor = (candidate: CollectionEntry<'entries'>) =>
 ---
 {mapping && <section class="map-reading">
   <h2>{locale === 'de' ? 'Diesen Fall vergleichen' : 'Compare this case'}</h2>
-  {readings.map(reading => <p><a href={comparisonPath(reading.id, locale)}>{reading.question[locale]}</a></p>)}
+  {readings.map(reading => <p><a href={comparisonPath(reading.id, locale) + (reading.challenge.entry === entry.id ? '#try' : '')}>{reading.question[locale]}</a></p>)}
   {contrast && <div class="contrast">
     <h3>{contrast.sharedAxis === 'errorPatterns'
       ? (locale === 'de' ? 'Gleiche Annahme, andere Prüfung' : 'Same assumption, different test')

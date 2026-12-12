@@ -422,6 +422,14 @@ export const knowledgeAssignments = {
     errorPatterns: ['single-factor-reduction'],
     correctionMechanisms: ['causal-mechanism', 'controlled-experiment'],
   },
+  'back-pain-requires-bed-rest': {
+    errorPatterns: ['intuitive-mechanism'],
+    correctionMechanisms: ['controlled-experiment', 'population-outcomes'],
+  },
+  'appendicitis-always-requires-immediate-surgery': {
+    errorPatterns: ['universal-from-limited'],
+    correctionMechanisms: ['counterexample-discovery', 'controlled-experiment', 'population-outcomes'],
+  },
   'radical-mastectomy-best-survival': {
     errorPatterns: ['intuitive-mechanism'],
     correctionMechanisms: ['population-outcomes'],

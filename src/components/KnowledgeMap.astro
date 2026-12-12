@@ -8,7 +8,9 @@ const de = locale === 'de';
 const { readings, rows, mapped, total } = await loadKnowledgeMap(locale);
 const [lead, ...others] = readings;
 const title = de ? 'Wissenskarte' : 'Knowledge map';
-const intro = de ? 'Wie lässt sich derselbe Denkfehler in zwei völlig verschiedenen Fachgebieten erkennen?' : 'How do you recognize the same mistake in two entirely different fields?';
+const intro = de
+  ? 'Welche Erklärungen schließt eine Beobachtung aus? Vergleiche zwei Fälle und prüfe dein Urteil an einem dritten.'
+  : 'What can an observation rule out? Compare two cases, then test your reasoning on a third.';
 const pair = (r: typeof lead) => r.cases.map(item => item.name[locale]).join(' · ');
 ---
 <BaseLayout {locale} {title} description={intro} alternatePath={de ? '/graph/' : '/de/graph/'}>
@@ -51,6 +53,9 @@ const pair = (r: typeof lead) => r.cases.map(item => item.name[locale]).join(' �
           <a class="return" href="#matrix">↑ {de ? 'Zur Tabelle' : 'Back to the table'}</a>
           <h3>{pattern.label[locale]} · {cell.method.label[locale]}</h3>
           <p>{pattern.definition[locale]} {cell.method.definition[locale]}</p>
+          {readings.filter(reading => reading.cases.some(item => item.cell === cell.id)).map(reading =>
+            <p class="reading"><a href={comparisonPath(reading.id, locale)}>{reading.question[locale]} →</a></p>
+          )}
           <ul>{cell.cases.map(item => <li><small>{item.category}</small><a href={item.href} lang={item.language}>{item.claim}</a>{de && item.language === 'en' && ' (EN)'}</li>)}</ul>
         </section>))}
     </section>
@@ -87,6 +92,7 @@ const pair = (r: typeof lead) => r.cases.map(item => item.name[locale]).join(' �
   .cell { display: none; scroll-margin-top: 1rem; border-left: .25rem solid var(--accent); background: var(--card); padding: 1.5rem; margin-top: 1.5rem; }
   .cell:target { display: block; }
   .cell h3 { margin-top: 1rem; font-size: 1.5rem; }
+  .reading { color: var(--accent-dark); font-weight: 700; }
   .cell ul { list-style: none; padding: 0; margin: 0; }
   .cell li { padding: .55rem 0; border-top: 1px solid var(--line); }
   .cell small { display: block; }

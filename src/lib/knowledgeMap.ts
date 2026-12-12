@@ -1,7 +1,7 @@
 import { getCollection, type CollectionEntry } from 'astro:content';
 import { categoryLabel, localizedPath, translationMatchesEntry, type SiteLocale } from './i18n';
-import { knowledgeAssignments, errorPatterns, correctionMechanisms, type KnowledgeSemanticAssignment } from '../data/knowledgeOntology';
-import { comparisons } from '../data/knowledgeComparisons';
+import { knowledgeAssignments, errorPatterns, correctionMechanisms, ontologyTermById, type KnowledgeSemanticAssignment } from '../data/knowledgeOntology';
+import { comparisons, type CaseReference } from '../data/knowledgeComparisons';
 import { sourceAnchor } from './sourceAnchors';
 
 export const assignments: Readonly<Partial<Record<string, KnowledgeSemanticAssignment>>> = knowledgeAssignments;
@@ -48,17 +48,27 @@ export async function loadKnowledgeMap(locale: SiteLocale) {
   });
 
   const caseById = new Map(cases.map(item => [item.id, item]));
+  function resolveCase(item: CaseReference) {
+    const record = caseById.get(item.entry);
+    if (!record) throw new Error(`Missing knowledge map case: ${item.entry}`);
+    const source = record.entry.data.sources.find(s => s.url === item.source.url && s.purpose === item.source.purpose);
+    if (!source) throw new Error(`Missing comparison source for ${item.entry}: ${item.source.url}`);
+    return { record, sourceHref: `${record.href}#${sourceAnchor(source)}`, publisher: source.publisher };
+  }
+
   const readings = comparisons.map(reading => ({
     ...reading,
+    challenge: { ...reading.challenge, ...resolveCase(reading.challenge) },
     cases: reading.cases.map(item => {
-      const record = caseById.get(item.entry)!;
-      const { links } = record;
-      if (![...links.errorPatterns, ...links.correctionMechanisms].includes(reading.term)) {
-        throw new Error(`Comparison ${reading.id}: ${item.entry} has no ${reading.term} edge`);
+      const resolved = resolveCase(item);
+      const { links } = resolved.record;
+      const term = ontologyTermById.get(item.term);
+      if (!term || ![...links.errorPatterns, ...links.correctionMechanisms].includes(item.term)) {
+        throw new Error(`Comparison ${reading.id}: ${item.entry} has no ${item.term} edge`);
       }
-      const source = record.entry.data.sources.find(s => s.url === item.source.url && s.purpose === item.source.purpose);
-      if (!source) throw new Error(`Comparison ${reading.id}: missing source for ${item.entry}`);
-      return { ...item, record, sourceHref: `${record.href}#${sourceAnchor(source)}`, publisher: source.publisher };
+      const pattern = term.axis === 'error-pattern' ? term.id : links.errorPatterns[0];
+      const method = term.axis === 'correction-mechanism' ? term.id : links.correctionMechanisms[0];
+      return { ...item, ...resolved, cell: cellId(pattern, method), label: term.label[locale] };
     }),
   }));
   const rows = errorPatterns.map(pattern => ({

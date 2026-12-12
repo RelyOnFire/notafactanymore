@@ -340,7 +340,7 @@ async def main():
         if args.executable:
             options['executable_path'] = args.executable
         browser = await p.chromium.launch(**options)
-        paths = ['/', '/start/', '/browse/', '/graph/', '/graph/what-repeated-observations-miss/', '/timeline/', '/institutions/', '/lifespans/', '/glossary/', '/categories/medicine/', '/methodology/', '/about/', '/submit/', '/corrections/',
+        paths = ['/', '/start/', '/browse/', '/graph/', '/graph/what-repeated-observations-miss/', '/graph/when-is-one-observation-enough/', '/timeline/', '/institutions/', '/lifespans/', '/glossary/', '/categories/medicine/', '/methodology/', '/about/', '/submit/', '/corrections/',
                  '/entries/humans-have-48-chromosomes/', '/entries/peptic-ulcers/', '/entries/ucyn-a-is-only-an-algal-symbiont/', '/institutions/lysenkoist-heredity/', '/institutions/virginity-testing/', '/institutions/routine-oxygen-heart-attack/']
         paths += [('/de/' if path == '/' else '/de' + path) for path in paths]
         if args.paths:
@@ -456,10 +456,27 @@ async def main():
                 await cell_link.click()
                 assert await page.locator(cell).is_visible()
                 assert await page.locator(cell + ' li').count() == count
-                await page.goto(base + prefix + '/graph/what-repeated-observations-miss/')
-                for evidence in await page.locator('.pair .evidence').evaluate_all('(links) => links.map(a => a.href)'):
-                    await page.goto(evidence)
-                    assert await page.locator(':target.source-note').is_visible()
+                # Follow the same paths readers can take, including the third case and its return link.
+                routes = await page.locator('.atlas h2 a').evaluate_all('(links) => links.map(a => a.pathname)')
+                lead = prefix + '/graph/when-is-one-observation-enough/'
+                assert lead in routes
+                for route in routes:
+                    await page.goto(base + route)
+                    if route == lead:
+                        cells = await page.locator('.pair .matrix-link').evaluate_all('(links) => links.map(a => a.hash)')
+                        assert cells == ['#absence-as-impossibility--counterexample-discovery',
+                                         '#intuitive-mechanism--controlled-experiment']
+                    assert not await page.locator('.challenge .evidence').is_visible()
+                    await page.locator('.challenge summary').click()
+                    assert await page.locator('.challenge .evidence').is_visible()
+                    case = await page.locator('.challenge .case-link').get_attribute('href')
+                    sources = await page.locator('.comparison .evidence').evaluate_all('(links) => links.map(a => a.href)')
+                    assert len(sources) == 3 and sources[-1].startswith(base + case + '#')
+                    for evidence in sources:
+                        await page.goto(evidence)
+                        assert await page.locator(':target.source-note').is_visible()
+                    await page.locator(f'.map-reading a[href="{route}#try"]').click()
+                    assert await page.locator(':target.challenge').is_visible()
                 await page.goto(base + prefix + '/corrections/')
                 assert await page.locator('noscript a').is_visible(), 'Correction fallback needs JavaScript'
                 assert 'template=correction.md' in await page.locator('noscript a').get_attribute('href')

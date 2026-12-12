@@ -1,14 +1,15 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { loadKnowledgeMap, comparisonPath, cellId } from '../lib/knowledgeMap';
+import { loadKnowledgeMap, comparisonPath } from '../lib/knowledgeMap';
 import { localizedPath, type SiteLocale } from '../lib/i18n';
-import { ontologyTermById } from '../data/knowledgeOntology';
 const { id, locale = 'en' } = Astro.props as { id: string; locale?: SiteLocale };
 const de = locale === 'de';
 const { readings } = await loadKnowledgeMap(locale);
 const reading = readings.find(item => item.id === id)!;
 const hub = localizedPath('/graph/', locale);
-const term = ontologyTermById.get(reading.term)!;
+const { challenge } = reading;
+const related = readings.filter(other => other.id !== id
+  && other.cases.some(item => reading.cases.some(c => c.entry === item.entry)));
 ---
 <BaseLayout {locale} title={reading.question[locale]} description={reading.insight[locale]} alternatePath={comparisonPath(id, de ? 'en' : 'de')}>
   <article class="container comparison">
@@ -18,21 +19,31 @@ const term = ontologyTermById.get(reading.term)!;
       <h1>{reading.question[locale]}</h1>
       <p class="intro">{reading.insight[locale]}</p>
     </header>
-    <div class="pair">{reading.cases.map(c => {
-      const { links } = c.record;
-      const pattern = term.axis === 'error-pattern' ? term.id : links.errorPatterns[0];
-      const method = term.axis === 'correction-mechanism' ? term.id : links.correctionMechanisms[0];
-      return <section>
+    <div class="pair">{reading.cases.map(c => (
+      <section>
         <h2><a href={c.record.href}>{c.name[locale]}</a></h2>
         <p>{c.finding[locale]}</p>
-        <a class="evidence" href={c.sourceHref}>{de ? 'Quellenbeleg' : 'Evidence'} · {c.publisher}{de && c.record.language === 'en' && ' (EN)'} ↗</a>
-        <a class="matrix-link" href={`${hub}#${cellId(pattern,method)}`}>{de ? 'Fälle mit diesem Muster' : 'Cases with this pattern'} →</a>
-      </section>;
-    })}</div>
+        <a class="evidence" href={c.sourceHref}>{de ? 'Quellenbeleg' : 'Evidence'} · {c.publisher}{de && c.record.language === 'en' && ' (EN)'}</a>
+        <a class="matrix-link" href={`${hub}#${c.cell}`}>{c.label} →</a>
+      </section>
+    ))}</div>
     <section class="boundary">
       <h2>{de ? 'Wo der Vergleich endet' : 'Where the comparison stops'}</h2>
       <p>{reading.limit[locale]}</p>
     </section>
+    <section class="challenge" id="try">
+      <h2>{de ? 'Ein dritter Fall' : 'Try a third case'}</h2>
+      <p>{challenge.question[locale]}</p>
+      <details>
+        <summary>{de ? 'Was lässt sich daraus schließen?' : 'What can we conclude?'}</summary>
+        <p>{challenge.answer[locale]}</p>
+        <a class="evidence" href={challenge.sourceHref}>{de ? 'Quellenbeleg' : 'Evidence'} · {challenge.publisher}{de && challenge.record.language === 'en' && ' (EN)'}</a>
+        <a class="case-link" href={challenge.record.href}>{de ? 'Zum Eintrag' : 'Read the entry'} →</a>
+      </details>
+    </section>
+    {related.map(other => (
+      <p class="related"><a href={comparisonPath(other.id, locale)}>{other.question[locale]} →</a></p>
+    ))}
     <a class="back" href={hub}>{de ? 'Weitere Vergleiche' : 'Explore other comparisons'} →</a>
   </article>
 </BaseLayout>
@@ -48,6 +59,12 @@ const term = ontologyTermById.get(reading.term)!;
   .back, .evidence { color: var(--accent-dark); font-weight: 700; }
   .matrix-link { display: block; margin-top: .8rem; font-size: .9rem; }
   .boundary { margin-block: 2rem; }
-  .boundary p { font-size: 1.1rem; }
+  .boundary p, .challenge p { font-size: 1.1rem; }
+  .challenge { margin-bottom: 2rem; padding: clamp(1.15rem, 3vw, 2rem); background: var(--card); border: 1px solid var(--line); scroll-margin-top: 1rem; }
+  summary { cursor: pointer; color: var(--accent-dark); font-weight: 750; padding-block: .6rem; }
+  summary:focus-visible { outline: 2px solid currentColor; outline-offset: .15rem; }
+  details[open] { border-top: 1px solid var(--line); }
+  .case-link { display: block; margin-top: .5rem; }
+  .related { font-size: 1.1rem; font-weight: 700; }
   @media(max-width: 650px) { .pair { grid-template-columns: 1fr; } }
 </style>
